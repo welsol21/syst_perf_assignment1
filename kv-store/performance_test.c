@@ -29,7 +29,7 @@ static char* number_to_word(int nnumber, char *number) {
         number_len += strlen(keys[thousands])+8;
     }
     if (hundreds > 0){
-        sprintf(number, "%shundred", keys[hundreds]);
+        sprintf(number+number_len, "%shundred", keys[hundreds]);
         number_len += strlen(keys[hundreds])+7;
     }
     if (tenths >= 2) {
