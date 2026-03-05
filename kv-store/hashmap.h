@@ -29,7 +29,14 @@ typedef struct {
 }Entry;
 
 typedef struct {
-    List **table; // The list of buckets
+    Entry *entries;
+    int count;
+    int capacity;
+} Bucket;
+
+typedef struct {
+    // List **table; // The list of buckets
+    Bucket *table;
     List *lru;    // The LRU list, each node contains a pointer to a table node
     unsigned int num_entries; // Current number of entries in the table
 }Map;

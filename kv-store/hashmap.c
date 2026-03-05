@@ -7,11 +7,17 @@
 /* Initialise a map and the associated LRU */
 Map *create_map() {
     Map *new_map = malloc(sizeof(Map));
-    new_map->table = malloc(sizeof(List *)*MAP_BUCKETS);
+    // new_map->table = malloc(sizeof(List *)*MAP_BUCKETS);
+    new_map->table = malloc(sizeof(Bucket)*MAP_BUCKETS);
     new_map->lru = create_list();
     // Initialise the table buckets
-    for (int i=0;i<MAP_BUCKETS;i++)
-        new_map->table[i] = create_list();
+    // for (int i=0;i<MAP_BUCKETS;i++)
+    //    new_map->table[i] = create_list();
+    for (int i=0;i<MAP_BUCKETS;i++) {
+        new_map->table[i].capacity = 8;
+        new_map->table[i].count = 0;
+        new_map->table[i].entries = malloc(sizeof(Entry)*8);
+    }
 
     new_map->num_entries = 0;
     return new_map;
@@ -107,93 +113,164 @@ int cmp(void *entry1_v, void *entry2_v) {
 Entry *insert(Map *map, const char *key, unsigned char *value, int value_length) {
     // Find the bucket
     unsigned int bucket_id = hash_function(key) % MAP_BUCKETS;
-    List *bucket = map->table[bucket_id];
+    // List *bucket = map->table[bucket_id];
+    Bucket *bucket = &map->table[bucket_id];
     Entry *e = new_entry(key, value, value_length);
     // New key, append to this bucket
     // check capacity, evict if necessary
-    if (map_is_full(map)) {
-        // Map is full, we must evict the LRU
-        LRUEntry *lru_e = (LRUEntry*)map->lru->tail->data;
-        // Free the map node data
-        free(lru_e->node->data);
-        delete_node(lru_e->list, lru_e->node);
-        delete_node(map->lru, map->lru->tail);
-        // Free the LRU entry
-        free(lru_e);
-        map->num_entries --;
+    // if (map_is_full(map)) {
+    //    // Map is full, we must evict the LRU
+    //    LRUEntry *lru_e = (LRUEntry*)map->lru->tail->data;
+    //    // Free the map node data
+    //    free(lru_e->node->data);
+    //    delete_node(lru_e->list, lru_e->node);
+    //    delete_node(map->lru, map->lru->tail);
+    //    // Free the LRU entry
+    //    free(lru_e);
+    //    map->num_entries --;
+    //}
+    // Node *new_node = insert_tail(bucket, (void*)e);
+    // map->num_entries ++;
+    if (bucket->count == bucket->capacity) {
+        free(e);
+        return NULL;
     }
-    Node *new_node = insert_tail(bucket, (void*)e);
-    map->num_entries ++;
-    // Update LRU, insert new entry at the head
-    LRUEntry *lru_e = new_lru_entry(bucket, new_node);
-    Node *lru_n = insert_head(map->lru, (void*)lru_e);
-    // Connect new lru node to map entry for fast lookup
-    e->lru_entry = lru_n;
 
-    return e;
+    bucket->entries[bucket->count] = *e;
+    Entry *stored = &bucket->entries[bucket->count];
+    bucket->count++;
+
+    map->num_entries++;
+    // Update LRU, insert new entry at the head
+    // LRUEntry *lru_e = new_lru_entry(bucket, new_node);
+    // Node *lru_n = insert_head(map->lru, (void*)lru_e);
+    Node *lru_n = insert_head(map->lru, stored);
+    stored->lru_entry = lru_n;
+
+    free(e);
+
+    return stored;
+    // // Connect new lru node to map entry for fast lookup
+    // e->lru_entry = lru_n;
+
+    // return e;
 }
 
 Entry *put(Map *map, const char *key, unsigned char *value, int value_length) {
     // Find the bucket
     unsigned int bucket_id = hash_function(key) % MAP_BUCKETS;
-    List *bucket = map->table[bucket_id];
+    // List *bucket = map->table[bucket_id];
+    Bucket *bucket = &map->table[bucket_id];
 
-    Entry *e = new_entry(key, value, value_length);
-    Node *entry_node = find_node(bucket, e, cmp);
-    if (!entry_node) {
-        // New key, append to this bucket
-        // check capacity, evict if necessary
-        if (map_is_full(map)) {
-            // Map is full, we must evict the LRU
-            LRUEntry *lru_e = (LRUEntry*)map->lru->tail->data;
-            // Free the map node data
-            free(lru_e->node->data);
-            delete_node(lru_e->list, lru_e->node);
-            delete_node(map->lru, map->lru->tail);
-            // Free the LRU entry
-            free(lru_e);
-            map->num_entries --;
+    // Search existing key
+    for (int i = 0; i < bucket->count; i++) {
+
+        if (strcmp(bucket->entries[i].key, key) == 0) {
+
+            // Update value
+            free(bucket->entries[i].value);
+            bucket->entries[i].value =
+                strndup((const char*)value, value_length);
+
+            move_to_head(map->lru, bucket->entries[i].lru_entry);
+
+            return &bucket->entries[i];
         }
-        Node *new_node = insert_tail(bucket, (void*)e);
-        map->num_entries ++;
-        // Update LRU, insert new entry at the head
-        LRUEntry *lru_e = new_lru_entry(bucket, new_node);
-        Node *lru_n = insert_head(map->lru, (void*)lru_e);
-        // Connect new lru node to map entry for fast lookup
-        e->lru_entry = lru_n;
-    }else{
-        // The key exists, just update its contents
-        // First get the LRU node from the existing entry
-        Node *lru_n = ((Entry*)entry_node->data)->lru_entry;
-        if (!lru_n){
-            // TODO panic
-            free(e);
-            return NULL;
-        }
-        e->lru_entry = lru_n;
-        node_replace_data(entry_node, e);  // TODO check error
-        // Move the LRU node to the front of the list
-        move_to_head(map->lru, lru_n);
     }
 
-    return e;
+    // Insert new entry
+    if (bucket->count == bucket->capacity)
+        return NULL;
+
+    Entry *e = new_entry(key, value, value_length);
+
+    bucket->entries[bucket->count] = *e;
+
+    Entry *stored = &bucket->entries[bucket->count];
+
+    bucket->count++;
+    map->num_entries++;
+
+    Node *lru_n = insert_head(map->lru, stored);
+    stored->lru_entry = lru_n;
+
+    return stored;
+
+    // Entry *e = new_entry(key, value, value_length);
+    // Node *entry_node = find_node(bucket, e, cmp);
+    // if (!entry_node) {
+        // New key, append to this bucket
+        // check capacity, evict if necessary
+        // if (map_is_full(map)) {
+        //    // Map is full, we must evict the LRU
+        //    LRUEntry *lru_e = (LRUEntry*)map->lru->tail->data;
+        //    // Free the map node data
+        //    free(lru_e->node->data);
+        //    delete_node(lru_e->list, lru_e->node);
+        //    delete_node(map->lru, map->lru->tail);
+        //    // Free the LRU entry
+        //    free(lru_e);
+        //    map->num_entries --;
+        // }
+        // Node *new_node = insert_tail(bucket, (void*)e);
+        // map->num_entries ++;
+        // Update LRU, insert new entry at the head
+        // LRUEntry *lru_e = new_lru_entry(bucket, new_node);
+        // Node *lru_n = insert_head(map->lru, (void*)lru_e);
+        // Connect new lru node to map entry for fast lookup
+        // e->lru_entry = lru_n;
+    // }else{
+        // The key exists, just update its contents
+        // First get the LRU node from the existing entry
+        // Node *lru_n = ((Entry*)entry_node->data)->lru_entry;
+        // if (!lru_n){
+            // TODO panic
+            // free(e);
+            // return NULL;
+        // }
+        // e->lru_entry = lru_n;
+        // node_replace_data(entry_node, e);  // TODO check error
+        // Move the LRU node to the front of the list
+        // move_to_head(map->lru, lru_n);
+    // }
+
+    // return e;
 }
 
 Entry *get(Map *map, const char *key) {
     // Find the bucket
     unsigned int bucket_id = hash_function(key) % MAP_BUCKETS;
-    List *bucket = map->table[bucket_id];
+    // List *bucket = map->table[bucket_id];
+    Bucket *bucket = &map->table[bucket_id];
 
-    Entry tmp = {key, NULL};
-    Node *entry_node = find_node(bucket, &tmp, cmp);
-    if (!entry_node) return NULL;
-    Entry *e = (Entry*)entry_node->data;
-    if (!e) return NULL;
+    // Scan entries in the bucket
+    for (int i = 0; i < bucket->count; i++) {
 
-    // Move the node to the front of the LRU list
-    move_to_head(map->lru, e->lru_entry);
+        if (strcmp(bucket->entries[i].key, key) == 0) {
 
-    return e;
+            Entry *e = &bucket->entries[i];
+
+            // Update LRU
+            // move_to_head(map->lru, e->lru_entry);
+            if (e->lru_entry)
+                move_to_head(map->lru, e->lru_entry);
+
+            return e;
+        }
+    }
+
+    return NULL;
+
+    // Entry tmp = {key, NULL};
+    // Node *entry_node = find_node(bucket, &tmp, cmp);
+    // if (!entry_node) return NULL;
+    // Entry *e = (Entry*)entry_node->data;
+    // if (!e) return NULL;
+
+    // // Move the node to the front of the LRU list
+    // move_to_head(map->lru, e->lru_entry);
+
+    // return e;
 }
 
 int map_is_full(Map *map) {
