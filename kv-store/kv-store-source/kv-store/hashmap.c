@@ -4,6 +4,60 @@
 #include <limits.h>
 #include <stdio.h>
 
+#include <linux/perf_event.h>
+#include <asm/unistd.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#include <sys/types.h>
+
+static int fd_miss = -1;
+static int fd_access = -1;
+static FILE *csv_file = NULL;
+
+static int perf_event_open(struct perf_event_attr *hw_event,
+                           pid_t pid, int cpu,
+                           int group_fd, unsigned long flags)
+{
+    return syscall(__NR_perf_event_open, hw_event, pid, cpu, group_fd, flags);
+}
+
+void init_perf() {
+    struct perf_event_attr pe;
+
+    memset(&pe, 0, sizeof(struct perf_event_attr));
+    pe.type = PERF_TYPE_HW_CACHE;
+    pe.size = sizeof(struct perf_event_attr);
+    pe.config =
+        PERF_COUNT_HW_CACHE_L1D |
+        (PERF_COUNT_HW_CACHE_OP_READ << 8) |
+        (PERF_COUNT_HW_CACHE_RESULT_ACCESS << 16);
+
+    fd_access = perf_event_open(&pe, 0, -1, -1, 0);
+    printf("fd_access = %d\n", fd_access);
+
+    pe.config =
+        PERF_COUNT_HW_CACHE_L1D |
+        (PERF_COUNT_HW_CACHE_OP_READ << 8) |
+        (PERF_COUNT_HW_CACHE_RESULT_MISS << 16);
+
+    fd_miss = perf_event_open(&pe, 0, -1, -1, 0);
+    printf("fd_miss = %d\n", fd_miss);
+
+    ioctl(fd_access, PERF_EVENT_IOC_RESET, 0);
+    ioctl(fd_access, PERF_EVENT_IOC_ENABLE, 0);
+
+    ioctl(fd_miss, PERF_EVENT_IOC_RESET, 0);
+    ioctl(fd_miss, PERF_EVENT_IOC_ENABLE, 0);
+
+    csv_file = fopen("cache.csv", "w");
+}
+
+void close_perf() {
+    if (csv_file) fclose(csv_file);
+    if (fd_access != -1) close(fd_access);
+    if (fd_miss != -1) close(fd_miss);
+}
+
 /* Initialise a map and the associated LRU */
 Map *create_map() {
     Map *new_map = malloc(sizeof(Map));
@@ -180,6 +234,11 @@ Entry *put(Map *map, const char *key, unsigned char *value, int value_length) {
 }
 
 Entry *get(Map *map, const char *key) {
+    long long access_before = 0;
+    long long miss_before = 0;
+
+    read(fd_access, &access_before, sizeof(long long));
+    read(fd_miss, &miss_before, sizeof(long long));
     // Find the bucket
     unsigned int bucket_id = hash_function(key) % MAP_BUCKETS;
     List *bucket = map->table[bucket_id];
@@ -192,6 +251,17 @@ Entry *get(Map *map, const char *key) {
 
     // Move the node to the front of the LRU list
     move_to_head(map->lru, e->lru_entry);
+
+    long long access_after = 0;
+    long long miss_after = 0;
+
+    read(fd_access, &access_after, sizeof(long long));
+    read(fd_miss, &miss_after, sizeof(long long));
+
+    long long access = access_after - access_before;
+    long long miss = miss_after - miss_before;
+
+    fprintf(csv_file, "%lld,%lld\n", miss, access);
 
     return e;
 }

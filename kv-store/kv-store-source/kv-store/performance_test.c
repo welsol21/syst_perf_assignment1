@@ -45,6 +45,7 @@ static char* number_to_word(int nnumber, char *number) {
 }
 
 int main(int argc, char *argv[]) {
+    init_perf();
     // Build a large set of keys that will fill the table
     // Pre-generate so we don't incur delays at test time
     char *table_keys[MAP_CAPACITY];
@@ -88,4 +89,6 @@ int main(int argc, char *argv[]) {
     printf("Done running. Fill %ld. Query %ld\n",
            (end_fill.tv_sec-start_fill.tv_sec)*1000000+(end_fill.tv_usec-start_fill.tv_usec),
            (end_query.tv_sec-end_fill.tv_sec)*1000000+(end_query.tv_usec-end_fill.tv_usec));
+    
+    close_perf();
 }

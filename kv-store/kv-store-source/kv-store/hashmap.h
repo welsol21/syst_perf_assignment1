@@ -58,4 +58,8 @@ void destroy_map(Map *map);
 int map_is_full(Map *map);
 /* Prints the LRU */
 void print_lru(Map *map);
+
+void init_perf();
+void close_perf();
+
 #endif
