@@ -1,9 +1,20 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 
-# paths
-array_csv = "cache.csv"
-original_csv = "kv-store-source/kv-store/cache_original_STR.csv"
+pairs = {
+    "STR": (
+        "kv-store-source/kv-store/cache_original_STR.csv",
+        "cache_STR.csv",
+    ),
+    "DJB2": (
+        "kv-store-source/kv-store/cache_original_DJB2.csv",
+        "cache_DJB2.csv",
+    ),
+    "MURMUR": (
+        "kv-store-source/kv-store/cache_original_MURMUR.csv",
+        "cache_MURMUR.csv",
+    ),
+}
 
 def load_ratios(path):
     data = pd.read_csv(path, header=None)
@@ -16,41 +27,47 @@ def load_ratios(path):
 
     return data["ratio"]
 
-array_ratio = load_ratios(array_csv)
-original_ratio = load_ratios(original_csv)
+fig, axes = plt.subplots(1, 3, figsize=(16, 5), sharey=True)
 
-print("Array buckets:")
-print(array_ratio.describe())
-print()
-print("Original linked list:")
-print(original_ratio.describe())
+for ax, (name, (original_csv, array_csv)) in zip(axes, pairs.items()):
+    original_ratio = load_ratios(original_csv)
+    array_ratio = load_ratios(array_csv)
 
-plt.figure(figsize=(10, 6))
+    print(f"\n{name} — Original linked list:")
+    print(original_ratio.describe())
+    print()
+    print(f"{name} — Array buckets:")
+    print(array_ratio.describe())
 
-# one combined histogram
-plt.hist(
-    original_ratio,
-    bins=40,
-    range=(0, 0.15),
-    alpha=0.6,
-    label="Original linked list"
-)
+    ax.hist(
+        original_ratio,
+        bins=40,
+        range=(0, 0.15),
+        alpha=0.6,
+        label="Original linked list"
+    )
 
-plt.hist(
-    array_ratio,
-    bins=40,
-    range=(0, 0.15),
-    alpha=0.6,
-    label="Array buckets"
-)
+    ax.hist(
+        array_ratio,
+        bins=40,
+        range=(0, 0.15),
+        alpha=0.6,
+        label="Array buckets"
+    )
 
-plt.xlabel("L1 miss ratio")
-plt.ylabel("Frequency")
-plt.title("STR hash: original vs array buckets")
-plt.legend()
+    ax.set_title(name)
+    ax.set_xlabel("L1 miss ratio")
+    ax.grid(axis="y", alpha=0.2)
+
+axes[0].set_ylabel("Frequency")
+axes[1].legend()
+
+plt.suptitle("Original linked list vs array buckets by hash function")
 plt.tight_layout()
 
-plt.savefig("hist_compare_STR.pdf", dpi=150, bbox_inches="tight")
+plt.savefig("hist_overlay_3hash1.pdf", dpi=150, bbox_inches="tight")
+plt.savefig("hist_overlay_3hash1.png", dpi=150, bbox_inches="tight")
 plt.show()
 
-print("Saved: hist_compare_STR.pdf")
+print("\nSaved: hist_overlay_3hash.pdf")
+print("Saved: hist_overlay_3hash.png")
